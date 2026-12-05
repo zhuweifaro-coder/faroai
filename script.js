@@ -1343,6 +1343,20 @@ document.head.appendChild(style);
 
 /* ─────────── 首页 GSAP 动效增强：入场、滚动揭示、面板切换 ─────────── */
 (function bindGsapHomepageAnimations() {
+    const animationBase = new URL('assets/vendor/gsap/3.12.5/', document.currentScript.src);
+
+    function loadAnimationScript(filename) {
+        return new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = new URL(filename, animationBase).href;
+            // Dynamic scripts download together, execute in order, and do not hold up DOMContentLoaded.
+            script.async = false;
+            script.onload = resolve;
+            script.onerror = reject;
+            document.head.appendChild(script);
+        });
+    }
+
     function onReady(callback) {
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', callback);
@@ -1351,9 +1365,7 @@ document.head.appendChild(style);
         callback();
     }
 
-    onReady(() => {
-        const gsap = window.gsap;
-        const ScrollTrigger = window.ScrollTrigger;
+    onReady(async () => {
         const connection = navigator.connection;
 
         window.FaroAIGsap = {
@@ -1363,7 +1375,20 @@ document.head.appendChild(style);
             animateConfig() {}
         };
 
-        if (!gsap || !document.querySelector('.hero')) return;
+        if (!document.querySelector('.hero')) return;
+
+        try {
+            await Promise.all([
+                loadAnimationScript('gsap.min.js'),
+                loadAnimationScript('ScrollTrigger.min.js')
+            ]);
+        } catch (error) {
+            // Animation is optional; navigation and all panels remain usable without these files.
+            return;
+        }
+        const gsap = window.gsap;
+        const ScrollTrigger = window.ScrollTrigger;
+        if (!gsap) return;
 
         if (ScrollTrigger) {
             gsap.registerPlugin(ScrollTrigger);
@@ -1385,66 +1410,72 @@ document.head.appendChild(style);
 
         function createAnimations(context) {
             const cleanups = [];
+            const intro = document.getElementById('techIntro');
+            const introActive = document.body.classList.contains('intro-active') && intro && !intro.inert;
 
-            const heroItems = document.querySelectorAll([
-                '.hero-badge',
-                '.hero-title',
-                '.hero-description',
-                '.hero-audience-chip',
-                '.hero-actions .btn',
-                '.proof-item'
-            ].join(','));
+            // Only conceal hero content while the intro still covers it. A slow download or a
+            // preference change must never hide content the visitor has already started reading.
+            if (introActive) {
+                const heroItems = document.querySelectorAll([
+                    '.hero-badge',
+                    '.hero-title',
+                    '.hero-description',
+                    '.hero-audience-chip',
+                    '.hero-actions .btn',
+                    '.proof-item'
+                ].join(','));
 
-            const heroTimeline = gsap.timeline({
-                paused: true,
-                defaults: {
-                    ease: 'power3.out',
-                    clearProps: 'opacity,visibility,transform'
-                }
-            });
-
-            if (heroItems.length) {
-                heroTimeline.from(heroItems, {
-                    autoAlpha: 0,
-                    y: 22,
-                    duration: 0.72,
-                    stagger: 0.045
+                const heroTimeline = gsap.timeline({
+                    paused: true,
+                    defaults: {
+                        ease: 'power3.out',
+                        clearProps: 'opacity,visibility,transform'
+                    }
                 });
-            }
 
-            heroTimeline.from('.dashboard-preview', {
-                autoAlpha: 0,
-                y: 28,
-                scale: 0.985,
-                rotateX: 2.5,
-                duration: 0.78,
-                transformOrigin: '50% 60%'
-            }, heroItems.length ? '-=0.34' : 0);
+                if (heroItems.length) {
+                    heroTimeline.from(heroItems, {
+                        autoAlpha: 0,
+                        y: 22,
+                        duration: 0.72,
+                        stagger: 0.045
+                    });
+                }
 
-            heroTimeline.from('.visitor-stats, .hero-telemetry', {
-                autoAlpha: 0,
-                y: 14,
-                duration: 0.58,
-                stagger: 0.08
-            }, '-=0.38');
+                heroTimeline.from('.dashboard-preview', {
+                    autoAlpha: 0,
+                    y: 28,
+                    scale: 0.985,
+                    rotateX: 2.5,
+                    duration: 0.78,
+                    transformOrigin: '50% 60%'
+                }, heroItems.length ? '-=0.34' : 0);
 
-            const chartBars = document.querySelectorAll('.preview-chart .chart-bar');
-            if (chartBars.length) {
-                heroTimeline.from(chartBars, {
-                    scaleY: 0.28,
-                    transformOrigin: '50% 100%',
-                    duration: 0.9,
-                    stagger: 0.06,
-                    clearProps: 'transform'
-                }, 0.42);
-            }
+                heroTimeline.from('.visitor-stats, .hero-telemetry', {
+                    autoAlpha: 0,
+                    y: 14,
+                    duration: 0.58,
+                    stagger: 0.08
+                }, '-=0.38');
 
-            const playHero = () => heroTimeline.play();
-            if (document.getElementById('techIntro')) {
-                document.addEventListener('faro:intro-dismissed', playHero, { once: true });
-                cleanups.push(() => document.removeEventListener('faro:intro-dismissed', playHero));
-            } else {
-                playHero();
+                const chartBars = document.querySelectorAll('.preview-chart .chart-bar');
+                if (chartBars.length) {
+                    heroTimeline.from(chartBars, {
+                        scaleY: 0.28,
+                        transformOrigin: '50% 100%',
+                        duration: 0.9,
+                        stagger: 0.06,
+                        clearProps: 'transform'
+                    }, 0.42);
+                }
+
+                const playHero = () => heroTimeline.play();
+                if (document.getElementById('techIntro')) {
+                    document.addEventListener('faro:intro-dismissed', playHero, { once: true });
+                    cleanups.push(() => document.removeEventListener('faro:intro-dismissed', playHero));
+                } else {
+                    playHero();
+                }
             }
 
             if (ScrollTrigger) {
@@ -1500,7 +1531,7 @@ document.head.appendChild(style);
                         clearProps: 'opacity,visibility,transform'
                     });
                 });
-                ScrollTrigger.batch(revealItems, {
+                ScrollTrigger.batch(revealItems.filter(item => !item.getClientRects().length || item.getBoundingClientRect().top >= window.innerHeight * 0.86), {
                     start: 'top 86%',
                     once: true,
                     onEnter: context.reveal
@@ -1626,10 +1657,12 @@ document.head.appendChild(style);
             const methods = ['animateWorkflow', 'animateCommandDeck', 'animateMatrix', 'animateConfig'];
             methods.forEach(name => { window.FaroAIGsap[name] = context[name]; });
 
-            window.FaroAIGsap.animateWorkflow();
-            window.FaroAIGsap.animateCommandDeck();
-            window.FaroAIGsap.animateMatrix();
-            window.FaroAIGsap.animateConfig();
+            if (introActive) {
+                window.FaroAIGsap.animateWorkflow();
+                window.FaroAIGsap.animateCommandDeck();
+                window.FaroAIGsap.animateMatrix();
+                window.FaroAIGsap.animateConfig();
+            }
             return () => {
                 cleanups.forEach(cleanup => cleanup());
                 methods.forEach(name => { window.FaroAIGsap[name] = () => {}; });

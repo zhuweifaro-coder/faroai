@@ -13,8 +13,16 @@
     const copyStatus = document.getElementById('docCopyStatus');
     let composing = false;
     let timer;
+    let restoredUrl;
 
-    function filter() {
+    function searchUrl(value = search.value) {
+        const url = new URL(window.location.href);
+        if (value) url.searchParams.set('q', value);
+        else url.searchParams.delete('q');
+        return url;
+    }
+
+    function filter(syncUrl = true) {
         clearTimeout(timer);
         const words = normalize(search.value.trim()).split(/\s+/).filter(Boolean);
         let count = 0;
@@ -27,6 +35,12 @@
         status.textContent = words.length ? `找到 ${count} 个章节，共 ${sections.length} 个` : `全部 ${sections.length} 个章节`;
         empty.hidden = count !== 0;
         reset.hidden = !search.value;
+        if (syncUrl) {
+            const url = searchUrl();
+            if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+            restoredUrl = window.location.href;
+        }
+        showTarget(window.location.hash);
     }
 
     function clearSearch() {
@@ -52,16 +66,15 @@
 
     function showTarget(hash, focus = false) {
         let target;
-        try { target = document.getElementById(decodeURIComponent(hash.slice(1))); } catch { return; }
-        if (!target?.matches('[data-doc-section]')) return;
-        if (target.hidden) clearSearch();
+        try { target = document.getElementById(decodeURIComponent(hash.slice(1))); } catch { /* Invalid fragment. */ }
+        if (!target?.matches('[data-doc-section]') || target.hidden) target = null;
         sections.forEach(({ element, link }) => {
             if (link) {
                 if (element === target) link.setAttribute('aria-current', 'location');
                 else link.removeAttribute('aria-current');
             }
         });
-        if (focus) {
+        if (focus && target) {
             target.tabIndex = -1;
             target.focus({ preventScroll: true });
             target.scrollIntoView({ behavior: 'auto', block: 'start' });
@@ -78,11 +91,31 @@
         clearTimeout(timer);
         // Apply pending input before deciding whether the target needs revealing.
         if (!composing) filter();
-        if (window.location.hash !== hash) window.history.pushState(null, '', hash);
+        // Preserve this entry's search before a hidden target opens an unfiltered view.
+        const url = searchUrl(target.hidden ? '' : search.value);
+        url.hash = hash;
+        if (target.hidden) {
+            composing = false;
+            search.value = '';
+            filter(false);
+        }
+        if (window.location.href !== url.href) window.history.pushState(window.history.state, '', url);
+        restoredUrl = window.location.href;
         showTarget(hash, true);
     });
-    window.addEventListener('hashchange', () => showTarget(window.location.hash, true));
-    window.addEventListener('popstate', () => showTarget(window.location.hash, true));
+
+    function restoreLocation(focus = true) {
+        // A history traversal can emit both events; restore and focus only once.
+        if (restoredUrl === window.location.href) return;
+        composing = false;
+        search.value = (new URL(window.location.href).searchParams.get('q') || '').slice(0, search.maxLength);
+        filter(false);
+        restoredUrl = window.location.href;
+        // A saved search may hide an older fragment; the query remains authoritative.
+        showTarget(window.location.hash, focus);
+    }
+    window.addEventListener('hashchange', () => restoreLocation());
+    window.addEventListener('popstate', () => restoreLocation());
 
     document.querySelectorAll('.command-block').forEach(block => {
         const code = block.querySelector('code');
@@ -120,6 +153,5 @@
     });
     document.querySelector('.docs-search').hidden = false;
     status.hidden = false;
-    filter();
-    showTarget(window.location.hash);
+    restoreLocation(false);
 })();
